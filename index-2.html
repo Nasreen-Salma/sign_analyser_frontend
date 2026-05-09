@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SignVerify — Signature Authenticity Detector</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --ink: #0d0d0d;
+      --paper: #f5f0e8;
+      --cream: #ede8dc;
+      --gold: #c9a84c;
+      --gold-light: #e8c97a;
+      --red: #c0392b;
+      --green: #1a6b3c;
+      --grey: #7a7060;
+      --border: #c8bfa8;
+      --shadow: rgba(13,13,13,0.12);
+    }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background-color: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 16px 80px;
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Aged paper texture via SVG background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Decorative corner marks */
+    body::after {
+      content: '';
+      position: fixed;
+      top: 24px; left: 24px; right: 24px; bottom: 24px;
+      border: 1px solid var(--border);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.4;
+    }
+
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 36px;
+    }
+
+    /* ── Header ── */
+    header {
+      text-align: center;
+      padding-top: 12px;
+    }
+
+    .eyebrow {
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      font-family: 'Playfair Display', serif;
+      font-size: clamp(2.4rem, 6vw, 3.8rem);
+      font-weight: 900;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    h1 span {
+      color: var(--gold);
+    }
+
+    .subtitle {
+      margin-top: 14px;
+      font-size: 0.95rem;
+      color: var(--grey);
+      font-weight: 300;
+      letter-spacing: 0.01em;
+      max-width: 420px;
+      margin-left: auto;
+      margin-right: auto;
+      line-height: 1.6;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      opacity: 0.5;
+    }
+    .divider::before, .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    .divider-icon {
+      font-size: 18px;
+      color: var(--gold);
+    }
+
+    /* ── Card ── */
+    .card {
+      background: #faf7f2;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 40px;
+      width: 100%;
+      box-shadow:
+        0 1px 2px var(--shadow),
+        0 8px 32px rgba(13,13,13,0.07),
+        inset 0 1px 0 rgba(255,255,255,0.8);
+      position: relative;
+    }
+
+    /* Stamp-style corner accents */
+    .card::before, .card::after {
+      content: '';
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: var(--gold);
+      border-style: solid;
+      opacity: 0.35;
+    }
+    .card::before { top: 10px; left: 10px; border-width: 1px 0 0 1px; }
+    .card::after  { bottom: 10px; right: 10px; border-width: 0 1px 1px 0; }
+
+    /* ── Upload Zone ── */
+    .upload-label {
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--grey);
+      display: block;
+      margin-bottom: 12px;
+    }
+
+    .drop-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 4px;
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      position: relative;
+      background: var(--cream);
+      overflow: hidden;
+    }
+
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--gold);
+      background: #f0ead8;
+    }
+
+    .drop-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    .drop-icon {
+      font-size: 2.5rem;
+      margin-bottom: 12px;
+      display: block;
+      filter: grayscale(0.3);
+    }
+
+    .drop-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .drop-sub {
+      font-size: 0.82rem;
+      color: var(--grey);
+      font-family: 'DM Mono', monospace;
+    }
+
+    /* Preview */
+    #preview-wrap {
+      margin-top: 20px;
+      display: none;
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    #preview-wrap img {
+      display: block;
+      max-height: 220px;
+      max-width: 100%;
+      margin: 0 auto;
+      object-fit: contain;
+      padding: 12px;
+    }
+
+    .remove-btn {
+      position: absolute;
+      top: 8px; right: 8px;
+      background: var(--ink);
+      color: var(--paper);
+      border: none;
+      border-radius: 50%;
+      width: 26px; height: 26px;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0.75;
+      transition: opacity 0.2s;
+    }
+    .remove-btn:hover { opacity: 1; }
+
+    /* ── Submit Button ── */
+    .verify-btn {
+      margin-top: 28px;
+      width: 100%;
+      padding: 16px 24px;
+      background: var(--ink);
+      color: var(--paper);
+      border: none;
+      border-radius: 4px;
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .verify-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--gold);
+      transform: translateX(-101%);
+      transition: transform 0.3s ease;
+      z-index: 0;
+    }
+
+    .verify-btn:hover::before { transform: translateX(0); }
+    .verify-btn:hover { color: var(--ink); }
+    .verify-btn span, .verify-btn .btn-icon { position: relative; z-index: 1; }
+
+    .verify-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .verify-btn:disabled::before { display: none; }
+
+    /* Spinner */
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Result Card ── */
+    #result-section {
+      width: 100%;
+      display: none;
+      animation: fadeUp 0.4s ease forwards;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-card {
+      border: 1.5px solid;
+      border-radius: 4px;
+      padding: 32px 36px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .result-card.genuine {
+      border-color: var(--green);
+      background: #f0faf4;
+    }
+
+    .result-card.forged {
+      border-color: var(--red);
+      background: #fdf3f2;
+    }
+
+    .result-card.error {
+      border-color: var(--border);
+      background: var(--cream);
+    }
+
+    /* Big watermark text */
+    .result-watermark {
+      position: absolute;
+      right: -10px; top: 50%;
+      transform: translateY(-50%);
+      font-family: 'Playfair Display', serif;
+      font-size: 5.5rem;
+      font-weight: 900;
+      opacity: 0.055;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .result-card.genuine .result-watermark { color: var(--green); }
+    .result-card.forged  .result-watermark { color: var(--red); }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .result-badge {
+      width: 44px; height: 44px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.4rem;
+      flex-shrink: 0;
+    }
+
+    .genuine .result-badge { background: #d4edda; }
+    .forged  .result-badge { background: #f8d7da; }
+    .error   .result-badge { background: var(--cream); }
+
+    .result-title {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+    }
+
+    .genuine .result-title { color: var(--green); }
+    .forged  .result-title { color: var(--red); }
+    .error   .result-title { color: var(--grey); }
+
+    .result-label {
+      font-family: 'DM Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--grey);
+      margin-bottom: 4px;
+    }
+
+    .result-message {
+      font-size: 0.92rem;
+      color: var(--grey);
+      line-height: 1.6;
+      max-width: 420px;
+    }
+
+    /* Confidence bar */
+    .confidence-wrap {
+      margin-top: 20px;
+    }
+
+    .confidence-bar-bg {
+      height: 6px;
+      background: var(--border);
+      border-radius: 999px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+
+    .confidence-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .genuine .confidence-bar-fill { background: var(--green); }
+    .forged  .confidence-bar-fill { background: var(--red); }
+
+    .confidence-value {
+      font-family: 'DM Mono', monospace;
+      font-size: 1.4rem;
+      font-weight: 500;
+      margin-top: 4px;
+    }
+
+    .genuine .confidence-value { color: var(--green); }
+    .forged  .confidence-value { color: var(--red); }
+
+    /* Try again btn */
+    .try-again {
+      margin-top: 20px;
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 18px;
+      font-family: 'DM Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--grey);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .try-again:hover { border-color: var(--ink); color: var(--ink); }
+
+    /* ── Footer ── */
+    footer {
+      font-family: 'DM Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: var(--border);
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    /* ── Config notice ── */
+    .config-note {
+      background: #fffbeb;
+      border: 1px solid #f0d060;
+      border-radius: 4px;
+      padding: 10px 16px;
+      font-size: 0.82rem;
+      color: #7a6020;
+      font-family: 'DM Mono', monospace;
+      width: 100%;
+      text-align: center;
+      letter-spacing: 0.03em;
+      display: none;
+    }
+
+    @media (max-width: 520px) {
+      .card { padding: 28px 20px; }
+      .result-card { padding: 24px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="wrapper">
+
+  <!-- Header -->
+  <header>
+    <p class="eyebrow">AI-Powered Document Verification</p>
+    <h1>Sign<span>Verify</span></h1>
+    <p class="subtitle">Upload a signature image and our AI model will determine whether it is genuine or forged in seconds.</p>
+  </header>
+
+  <div class="divider"><span class="divider-icon">✦</span></div>
+
+  <!-- Config Warning (shown if API_URL not replaced) -->
+  <div class="config-note" id="config-note">
+    ⚠ API URL not configured — replace <code>API_URL</code> in the script with your Render link.
+  </div>
+
+  <!-- Upload Card -->
+  <div class="card">
+    <label class="upload-label">Step 1 — Upload Signature Image</label>
+
+    <div class="drop-zone" id="drop-zone">
+      <input type="file" id="file-input" accept="image/*" />
+      <span class="drop-icon">🖋️</span>
+      <p class="drop-title">Drop your signature image here</p>
+      <p class="drop-sub">or click to browse &nbsp;·&nbsp; PNG, JPG, JPEG, WEBP</p>
+    </div>
+
+    <div id="preview-wrap">
+      <button class="remove-btn" id="remove-btn" title="Remove image">✕</button>
+      <img id="preview-img" src="" alt="Signature preview" />
+    </div>
+
+    <button class="verify-btn" id="verify-btn" disabled>
+      <div class="spinner" id="spinner"></div>
+      <span class="btn-icon" id="btn-icon">✦</span>
+      <span id="btn-text">Verify Signature</span>
+    </button>
+  </div>
+
+  <!-- Result Section -->
+  <div id="result-section">
+    <div class="result-card" id="result-card">
+      <div class="result-watermark" id="result-watermark"></div>
+      <div class="result-header">
+        <div class="result-badge" id="result-badge"></div>
+        <div>
+          <p class="result-label">Verdict</p>
+          <p class="result-title" id="result-title"></p>
+        </div>
+      </div>
+      <p class="result-message" id="result-message"></p>
+
+      <div class="confidence-wrap" id="confidence-wrap">
+        <p class="result-label">Confidence</p>
+        <p class="confidence-value" id="confidence-value"></p>
+        <div class="confidence-bar-bg">
+          <div class="confidence-bar-fill" id="confidence-bar" style="width:0%"></div>
+        </div>
+      </div>
+
+      <button class="try-again" id="try-again">↩ Analyse Another</button>
+    </div>
+  </div>
+
+  <footer>SignVerify &nbsp;·&nbsp; Signature Forensics &nbsp;·&nbsp; Powered by AI</footer>
+
+</div>
+
+<script>
+  // ─────────────────────────────────────────
+  // CONFIG: Replace API_URL with your Render deployment URL
+  const API_URL = "https://sign-analyser-backend-1.onrender.com";
+  // ─────────────────────────────────────────
+
+  const ENDPOINT = API_URL.replace(/\/$/, "") + "/predict";
+
+  // Show config warning if not set
+  if (API_URL === "API_URL" || API_URL.trim() === "") {
+    document.getElementById("config-note").style.display = "block";
+  }
+
+  const fileInput   = document.getElementById("file-input");
+  const dropZone    = document.getElementById("drop-zone");
+  const previewWrap = document.getElementById("preview-wrap");
+  const previewImg  = document.getElementById("preview-img");
+  const removeBtn   = document.getElementById("remove-btn");
+  const verifyBtn   = document.getElementById("verify-btn");
+  const spinner     = document.getElementById("spinner");
+  const btnIcon     = document.getElementById("btn-icon");
+  const btnText     = document.getElementById("btn-text");
+
+  const resultSection   = document.getElementById("result-section");
+  const resultCard      = document.getElementById("result-card");
+  const resultWatermark = document.getElementById("result-watermark");
+  const resultBadge     = document.getElementById("result-badge");
+  const resultTitle     = document.getElementById("result-title");
+  const resultMessage   = document.getElementById("result-message");
+  const confidenceWrap  = document.getElementById("confidence-wrap");
+  const confidenceValue = document.getElementById("confidence-value");
+  const confidenceBar   = document.getElementById("confidence-bar");
+  const tryAgain        = document.getElementById("try-again");
+
+  let selectedFile = null;
+
+  // Drag & drop
+  dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("drag-over");
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith("image/")) loadFile(file);
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files[0]) loadFile(fileInput.files[0]);
+  });
+
+  function loadFile(file) {
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = e => {
+      previewImg.src = e.target.result;
+      previewWrap.style.display = "block";
+      verifyBtn.disabled = false;
+      resultSection.style.display = "none";
+    };
+    reader.readAsDataURL(file);
+  }
+
+  removeBtn.addEventListener("click", resetUpload);
+  tryAgain.addEventListener("click", resetUpload);
+
+  function resetUpload() {
+    selectedFile = null;
+    fileInput.value = "";
+    previewImg.src = "";
+    previewWrap.style.display = "none";
+    verifyBtn.disabled = true;
+    resultSection.style.display = "none";
+    verifyBtn.disabled = true;
+  }
+
+  // Verify
+  verifyBtn.addEventListener("click", async () => {
+    if (!selectedFile) return;
+
+    // Loading state
+    verifyBtn.disabled = true;
+    spinner.style.display = "block";
+    btnIcon.style.display = "none";
+    btnText.textContent = "Analysing…";
+    resultSection.style.display = "none";
+
+    const formData = new FormData();
+    formData.append("file", selectedFile);
+
+    try {
+      const response = await fetch(ENDPOINT, {
+        method: "POST",
+        body: formData
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Server error ${response.status}: ${errText}`);
+      }
+
+      const data = await response.json();
+      showResult(data);
+
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      spinner.style.display = "none";
+      btnIcon.style.display = "inline";
+      btnText.textContent = "Verify Signature";
+      verifyBtn.disabled = false;
+    }
+  });
+
+  function showResult(data) {
+    /*
+      Expected API response shape (adapt if your API differs):
+      {
+        prediction: "genuine" | "forged",   (or "real" | "fake" / 0 | 1)
+        confidence: 0.87,                   (optional float 0–1)
+        label: "Genuine",                   (optional human label)
+        message: "..."                      (optional extra text)
+      }
+    */
+
+    // Normalise prediction field
+    const raw = (
+      data.prediction ??
+      data.label ??
+      data.result ??
+      data.class ??
+      ""
+    ).toString().toLowerCase();
+
+    const isGenuine = ["genuine", "real", "authentic", "0", "original"].some(k => raw.includes(k));
+    const isForged  = ["forged", "fake", "fraud", "1", "counterfeit", "false"].some(k => raw.includes(k));
+
+    // Confidence
+    let conf = data.confidence ?? data.score ?? data.probability ?? null;
+    if (conf !== null && conf > 1) conf = conf / 100; // handle percentage
+
+    resultCard.className = "result-card " + (isGenuine ? "genuine" : isForged ? "forged" : "error");
+
+    if (isGenuine) {
+      resultWatermark.textContent = "GENUINE";
+      resultBadge.textContent = "✔";
+      resultTitle.textContent  = "Genuine Signature";
+      resultMessage.textContent = "Our AI model has determined this signature is authentic. The patterns and strokes match the characteristics of a real signature.";
+    } else if (isForged) {
+      resultWatermark.textContent = "FORGED";
+      resultBadge.textContent = "✗";
+      resultTitle.textContent  = "Forged Signature";
+      resultMessage.textContent = "Our AI model has flagged this signature as potentially forged. The pattern analysis indicates signs of forgery or inconsistency.";
+    } else {
+      resultWatermark.textContent = "";
+      resultBadge.textContent = "?";
+      resultTitle.textContent  = data.label ?? data.prediction ?? "Unknown";
+      resultMessage.textContent = data.message ?? "The model returned an unrecognised label. Raw response logged to console.";
+      console.info("Raw API response:", data);
+    }
+
+    // Override message if API provides one
+    if (data.message) resultMessage.textContent = data.message;
+
+    // Confidence bar
+    if (conf !== null && !isNaN(conf)) {
+      confidenceWrap.style.display = "block";
+      const pct = Math.round(conf * 100);
+      confidenceValue.textContent = pct + "%";
+      setTimeout(() => { confidenceBar.style.width = pct + "%"; }, 80);
+    } else {
+      confidenceWrap.style.display = "none";
+    }
+
+    resultSection.style.display = "block";
+    resultSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function showError(msg) {
+    resultCard.className = "result-card error";
+    resultWatermark.textContent = "";
+    resultBadge.textContent = "⚠";
+    resultTitle.textContent  = "Request Failed";
+    resultMessage.textContent = msg || "Unable to reach the API. Please check your connection and try again.";
+    confidenceWrap.style.display = "none";
+    resultSection.style.display = "block";
+    resultSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+</script>
+</body>
+</html>
